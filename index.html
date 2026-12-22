@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Симулятор: Секретный архив Статистики</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Arial, sans-serif; }
+  body {
+    background: linear-gradient(135deg, #1e3c72, #2a5298);
+    min-height: 100vh; display: flex; justify-content: center; align-items: center;
+    padding: 20px; color: #fff;
+    -webkit-user-select: none; -moz-user-select: none; -ms-user-select: none; user-select: none;
+  }
+  .container {
+    background: rgba(255,255,255,0.97); color: #222; border-radius: 16px; padding: 30px;
+    max-width: 720px; width: 100%; box-shadow: 0 10px 40px rgba(0,0,0,0.3);
+    -webkit-user-select: none; -moz-user-select: none; user-select: none;
+  }
+  input { -webkit-user-select: text; -moz-user-select: text; user-select: text; }
+  h1 { color: #1e3c72; text-align: center; margin-bottom: 10px; }
+  .subtitle { text-align: center; color: #666; margin-bottom: 25px; font-size: 14px; }
+  .progress-bar { background: #e0e0e0; height: 10px; border-radius: 5px; overflow: hidden; margin-bottom: 20px; }
+  .progress-fill { background: linear-gradient(90deg, #2a5298, #4caf50); height: 100%; width: 0%; transition: width 0.4s; }
+  .level-info { display: flex; justify-content: space-between; font-size: 13px; color: #555; margin-bottom: 15px; }
+  .question { font-size: 18px; font-weight: 600; margin-bottom: 15px; line-height: 1.5; animation: fadeIn .3s ease; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  .data-box { background: #f5f7fa; border-left: 4px solid #2a5298; padding: 15px; margin: 15px 0; border-radius: 4px; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0; }
+  th, td { border: 1px solid #ccc; padding: 8px; text-align: center; }
+  th { background: #2a5298; color: white; }
+  .options { display: flex; flex-direction: column; gap: 10px; margin-top: 15px; }
+  .option-btn {
+    background: #fff; border: 2px solid #2a5298; color: #2a5298;
+    padding: 12px 20px; border-radius: 8px; cursor: pointer; font-size: 15px;
+    transition: all 0.2s; text-align: left;
+  }
+  .option-btn:hover { background: #2a5298; color: #fff; transform: translateX(5px); }
+  .option-btn.selected { background: #2a5298; color: #fff; border-color: #2a5298; }
+  .next-btn {
+    background: #2a5298; color: #fff; border: none; padding: 12px 30px;
+    border-radius: 8px; cursor: pointer; font-size: 16px; margin-top: 15px; display: none;
+  }
+  .next-btn.show { display: inline-block; }
+  .next-btn:hover { background: #1e3c72; }
+  .fio-input {
+    width: 100%; padding: 14px; font-size: 16px;
+    border: 2px solid #2a5298; border-radius: 8px; margin: 15px 0;
+  }
+  .error-msg { color: #b71c1c; background: #ffebee; padding: 10px; border-radius: 8px; display: none; margin-bottom: 10px; }
+  .error-msg.show { display: block; }
+  .result-screen { text-align: center; }
+  .grade { font-size: 80px; font-weight: bold; margin: 20px 0; }
+  .grade-5 { color: #4caf50; } .grade-4 { color: #2196f3; }
+  .grade-3 { color: #ff9800; } .grade-2 { color: #f44336; }
+  .stats { background: #f5f7fa; padding: 20px; border-radius: 10px; margin: 20px 0; text-align: left; }
+  .integrity-warn { background: #fff3e0; color: #e65100; border-left: 4px solid #ff9800;
+    padding: 10px; border-radius: 6px; margin-top: 12px; font-size: 14px; }
+  .lock-warn { background: #e3f2fd; color: #0d47a1; border-left: 4px solid #1976d2;
+    padding: 12px; border-radius: 6px; margin: 15px 0; font-size: 14px; }
+  .copy-btn {
+    color: #fff; border: none; padding: 14px 30px; border-radius: 8px;
+    cursor: pointer; font-size: 15px; margin: 10px 5px 0 5px;
+    background: #2a5298;
+  }
+  .copy-btn:hover { background: #1e3c72; }
+
+  #watermark { position: fixed; inset: 0; pointer-events: none; z-index: 9999; overflow: hidden; }
+  .wm-label {
+    position: absolute; color: #000; opacity: 0.055; font-size: 13px;
+    transform: rotate(-30deg); white-space: nowrap; font-weight: 600;
+  }
+  #toast {
+    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+    background: #b71c1c; color: #fff; padding: 12px 26px; border-radius: 8px;
+    display: none; z-index: 10000; box-shadow: 0 4px 14px rgba(0,0,0,.35); font-size: 14px;
+  }
+  #toast.show { display: block; }
+</style>
+</head>
+<body>
+<div id="watermark"></div>
+<div id="toast"></div>
+<div class="container" id="app"></div>
+
+<script>
+/* ========== КЛЮЧ ДЛЯ ЗАМКА (уникальный для этого теста) ========== */
+const LOCK_KEY = 'stat_archive_hard_v1_passed';
+
+/* ========== МОДУЛЬ ЗАЩИТЫ ========== */
+const sessionId = Math.random().toString(36).slice(2, 8).toUpperCase();
+const violations = { copy: 0, tab: 0, print: 0, devtools: 0 };
+let wmFio = "";
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function buildWatermark() {
+  const wm = document.getElementById('watermark');
+  wm.innerHTML = '';
+  const label = (wmFio ? wmFio + ' • ' : '') +
+    'сессия ' + sessionId + ' • ' + new Date().toLocaleTimeString('ru-RU');
+  for (let i = 0; i < 24; i++) {
+    const d = document.createElement('div');
+    d.className = 'wm-label';
+    d.style.top = (i % 8) * 12.5 + '%';
+    d.style.left = Math.floor(i / 8) * 36 + '%';
+    d.textContent = label;
+    wm.appendChild(d);
+  }
+}
+setInterval(buildWatermark, 1000);
+buildWatermark();
+
+let toastTimer = null;
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+document.addEventListener('contextmenu', e => {
+  e.preventDefault(); violations.copy++;
+  toast('🛡️ Правая кнопка мыши заблокирована защитой.');
+});
+document.addEventListener('copy', e => {
+  e.preventDefault(); violations.copy++;
+  toast('🛡️ Копирование содержимого запрещено. Попытка зафиксирована.');
+});
+document.addEventListener('cut', e => {
+  e.preventDefault(); violations.copy++;
+  toast('🛡️ Вырезание содержимого запрещено.');
+});
+document.addEventListener('dragstart', e => e.preventDefault());
+
+document.addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if (e.key === 'PrintScreen') {
+    violations.print++;
+    toast('🛡️ Обнаружено нажатие PrintScreen. Попытка записана в протокол.');
+    return;
+  }
+  if (e.key === 'F12' || (e.ctrlKey && e.shiftKey && ['i','j','c'].includes(k))) {
+    violations.devtools++; e.preventDefault();
+    toast('🛡️ Открытие инструментов разработчика заблокировано.');
+    return;
+  }
+  if (e.ctrlKey && ['c','u','s','p'].includes(k)) {
+    e.preventDefault(); violations.copy++;
+    toast('🛡️ Сочетание Ctrl+' + k.toUpperCase() + ' заблокировано защитой.');
+  }
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    violations.tab++;
+  } else {
+    toast('🛡️ Зафиксирован уход со страницы (всего: ' + violations.tab + '). Запись в протоколе.');
+  }
+});
+
+function integrityLine() {
+  return 'Копирование: ' + violations.copy +
+         ' | Уходы со страницы: ' + violations.tab +
+         ' | PrintScreen: ' + violations.print +
+         ' | DevTools: ' + violations.devtools;
+}
+function isSuspicious() {
+  return (violations.copy + violations.tab + violations.print + violations.devtools) >= 3;
+}
+
+/* ========== БАНК ЗАДАНИЙ (15 ЗАДАНИЙ) ========== */
+const questions = [
+  {
+    topic: "Таблицы: многошаговые вычисления",
+    question: "В таблице продаж пропущены ячейки. Найдите итоговое количество фруктов за все три дня (нижняя правая ячейка).",
+    data: `<table><tr><th>День</th><th>Яблоки</th><th>Груши</th><th>Итого</th></tr>
+           <tr><td>Пн</td><td>12</td><td>?</td><td>20</td></tr>
+           <tr><td>Вт</td><td>?</td><td>11</td><td>?</td></tr>
+           <tr><td>Ср</td><td>14</td><td>7</td><td>21</td></tr>
+           <tr><td><b>Итого</b></td><td>36</td><td>?</td><td>?</td></tr></table>`,
+    options: ["58", "60", "62", "66"], correct: 2,
+    explanation: "Яблоки Вт: 36−12−14=10; итого Вт: 10+11=21; общий итог: 20+21+21=62."
+  },
+  {
+    topic: "Интерпретация: проценты и динамика",
+    question: "Число подписчиков по кварталам: I — 200, II — 250, III — 240, IV — 300. Какое утверждение ВЕРНО?",
+    data: null,
+    options: [
+      "Рост со I по II квартал составил 20%",
+      "Рост с III по IV квартал составил 25%",
+      "Снижение со II по III квартал составило 5%",
+      "Рост за год (I→IV) составил 60%"
+    ], correct: 1,
+    explanation: "III→IV: (300−240)/240 = 25%. Остальные неверны: I→II = 25%, II→III = −4%, за год = 50%."
+  },
+  {
+    topic: "Диаграммы: углы секторов",
+    question: "Круговая диаграмма «Бюджет семьи»: сектор «жильё» = 90°, «прочее» = 10%, сектор «еда» вдвое больше сектора «транспорт». Найдите угол сектора «еда».",
+    data: null,
+    options: ["144°", "150°", "156°", "162°"], correct: 2,
+    explanation: "Жильё 90°, прочее 36° (10% от 360°). Остаток 234° = еда + транспорт = 3 части → транспорт 78°, еда 156°."
+  },
+  {
+    topic: "Выбор типа представления",
+    question: "В какой ситуации круговая диаграмма НЕПРИМЕНИМА?",
+    data: null,
+    options: [
+      "Показать долю каждого предмета в общем времени учёбы за неделю",
+      "Показать изменение численности населения города за 10 лет",
+      "Показать структуру расходов семьи за месяц",
+      "Показать доли голосов кандидатов на выборах"
+    ], correct: 1,
+    explanation: "Изменение во времени показывают линейной или столбчатой диаграммой: круговая отражает доли целого в один момент времени."
+  },
+  {
+    topic: "Среднее: неизвестный элемент",
+    question: "Среднее арифметическое четырёх чисел равно 9. После добавления пятого числа среднее стало 11. Найдите добавленное число.",
+    data: null,
+    options: ["15", "17", "19", "21"], correct: 2,
+    explanation: "Сумма четырёх: 4·9=36; сумма пяти: 5·11=55; добавлено: 55−36=19."
+  },
+  {
+    topic: "Медиана: чётный набор",
+    question: "Найдите медиану набора: 4, 8, 2, 10, 6, 12.",
+    data: null,
+    options: ["6", "7", "8", "9"], correct: 1,
+    explanation: "Упорядочим: 2, 4, 6, 8, 10, 12. Чётное число элементов: медиана = (6+8)/2 = 7."
+  },
+  {
+    topic: "Устойчивость характеристик",
+    question: "Набор: 5, 6, 7, 8, 9. Число 9 заменили на 99. Какое утверждение ВЕРНО?",
+    data: null,
+    options: [
+      "Медиана увеличилась на 18",
+      "Среднее арифметическое увеличилось на 18",
+      "Размах увеличился на 18",
+      "Изменились все три характеристики"
+    ], correct: 1,
+    explanation: "Среднее: 7 → 25 (+18). Медиана осталась 7. Размах: 4 → 94 (+90)."
+  },
+  {
+    topic: "Размах: объединение наборов",
+    question: "Размах набора A равен 6, размах набора B равен 4. Какие значения может принимать размах объединения этих наборов?",
+    data: null,
+    options: ["Только 10", "Только 6", "От 6 до 10", "От 4 до 10"], correct: 2,
+    explanation: "Объединение содержит A, значит размах ≥ 6; максимум достигается, когда крайние значения B лежат вне диапазона A: 6+4=10."
+  },
+  {
+    topic: "Оценки: среднее и медиана",
+    question: "Оценки ученика: «3» — два раза, «4» — три раза, «5» — один раз. Найдите среднее арифметическое и медиану.",
+    data: null,
+    options: [
+      "Среднее 4, медиана 4",
+      "Среднее ≈3,8, медиана 4",
+      "Среднее ≈3,8, медиана 3,5",
+      "Среднее 4, медиана 3,5"
+    ], correct: 1,
+    explanation: "Набор: 3, 3, 4, 4, 4, 5. Среднее = 23/6 ≈ 3,83; медиана = (4+4)/2 = 4."
+  },
+  {
+    topic: "Демография: от угла к числу",
+    question: "На круговой диаграмме населения сектор «дети» = 72°. Сколько детей в городе, если всего жителей 250 000?",
+    data: null,
+    options: ["20 000", "45 000", "50 000", "72 000"], correct: 2,
+    explanation: "72°/360° = 20%; 250 000 · 0,2 = 50 000."
+  },
+  {
+    topic: "Логика: истинность утверждений",
+    question: "Сколько утверждений ИСТИННО? (1) Если все числа набора равны, его размах равен 0. (2) Медиана набора из четырёх чисел всегда равна одному из его элементов. (3) Среднее арифметическое может быть больше каждого элемента набора.",
+    data: null,
+    options: ["0", "1", "2", "3"], correct: 1,
+    explanation: "Истинно только (1). (2) неверно: при чётном числе элементов медиана — полусумма двух средних. (3) неверно: среднее не превосходит наибольшего элемента."
+  },
+  {
+    topic: "Среднее: взвешенное значение",
+    question: "В 7А классе (30 учеников) средний балл за тест равен 4,0. В 7Б классе (20 учеников) — 4,5. Каков средний балл по всем 50 ученикам?",
+    data: null,
+    options: ["4,0", "4,1", "4,2", "4,3"], correct: 2,
+    explanation: "Сумма баллов: 30·4,0 + 20·4,5 = 120 + 90 = 210. Средний: 210/50 = 4,2."
+  },
+  {
+    topic: "Демография: от числа к углу и наоборот",
+    question: "На круговой диаграмме населения города: дети (0–14) — 72°, взрослые (15–59) — 234°, пожилые (60+) — остаток. Если пожилых 42 000 человек, сколько всего жителей в городе?",
+    data: null,
+    options: ["240 000", "260 000", "280 000", "300 000"], correct: 2,
+    explanation: "Пожилые: 360° − 72° − 234° = 54°. Доля 54/360 = 15%. Всего: 42 000 / 0,15 = 280 000."
+  },
+  {
+    topic: "Синтез: среднее, медиана, размах",
+    question: "Для набора из 5 чисел известно: минимум = 4, максимум = 20, медиана = 10, среднее = 12. Найдите сумму двух неизвестных чисел набора.",
+    data: null,
+    options: ["22", "24", "26", "28"], correct: 2,
+    explanation: "Сумма набора: 5·12 = 60. Известны три числа: 4, 10, 20 (сумма 34). Сумма двух оставшихся: 60 − 34 = 26."
+  },
+  {
+    topic: "Итоговый синтез",
+    question: "Оценки 20 учеников: «5» — у 6 человек, «4» — у 8, «3» — у 4, «2» — у 2. Какое утверждение ВЕРНО?",
+    data: null,
+    options: [
+      "Среднее арифметическое больше медианы",
+      "Медиана равна 4, а размах равен 3",
+      "Медиана равна 3,5",
+      "Среднее арифметическое равно 4"
+    ], correct: 1,
+    explanation: "Среднее = 78/20 = 3,9; медиана (10-е и 11-е значения) = 4; размах = 5−2 = 3."
+  }
+];
+
+/* ========== ЛОГИКА СИМУЛЯТОРА ========== */
+let current = 0, score = 0, answered = false, studentFio = "";
+
+/* -------- Проверка замка при загрузке -------- */
+function isLocked() {
+  try {
+    return localStorage.getItem(LOCK_KEY) === 'yes';
+  } catch (e) {
+    return false;
+  }
+}
+function setLocked() {
+  try {
+    localStorage.setItem(LOCK_KEY, 'yes');
+    localStorage.setItem(LOCK_KEY + '_date', new Date().toLocaleString('ru-RU'));
+  } catch (e) {}
+}
+
+function renderLockScreen() {
+  const app = document.getElementById('app');
+  const prevDate = (() => {
+    try { return localStorage.getItem(LOCK_KEY + '_date') || '—'; }
+    catch (e) { return '—'; }
+  })();
+  app.innerHTML = `
+    <div class="result-screen">
+      <h1>🔒 Тест уже пройден</h1>
+      <div class="subtitle">Сессия ${sessionId} • ${new Date().toLocaleString('ru-RU')}</div>
+      <div class="stats">
+        <div style="margin-bottom:10px;"><b>С этого устройства тест уже был пройден.</b></div>
+        <div>Дата прохождения: <b>${prevDate}</b></div>
+        <div style="margin-top:12px;">Повторное прохождение недоступно.</div>
+        <div class="lock-warn">
+          ⚠️ Если вы прошли тест по ошибке или произошёл технический сбой — обратитесь к учителю.
+          Учитель может разрешить пересдачу, попросив вас открыть тест в режиме «Инкогнито»
+          или очистить данные сайта в настройках браузера.
+        </div>
+      </div>
+    </div>`;
+}
+
+function render() {
+  const app = document.getElementById('app');
+  if (current >= questions.length) { renderFio(); return; }
+  const q = questions[current];
+  const progress = (current / questions.length) * 100;
+
+  app.innerHTML = `
+    <h1>🔐 Секретный архив Статистики</h1>
+    <div class="subtitle">ЗАЩИЩЁННАЯ СЕССИЯ ${sessionId} • Задание ${current + 1} из ${questions.length} • ${q.topic}</div>
+    <div class="progress-bar"><div class="progress-fill" style="width:${progress}%"></div></div>
+    <div class="level-info">
+      <span>Правильных ответов: ${score}</span>
+      <span>Прогресс: ${Math.round(progress)}%</span>
+    </div>
+    <div class="question">${q.question}</div>
+    ${q.data ? `<div class="data-box">${q.data}</div>` : ''}
+    <div class="options" id="options"></div>
+    <button class="next-btn" id="nextBtn" onclick="nextQuestion()">
+      ${current === questions.length - 1 ? 'Завершить и ввести ФИО →' : 'Следующее задание →'}
+    </button>`;
+
+  const optionsDiv = document.getElementById('options');
+  q.options.forEach((opt, idx) => {
+    const btn = document.createElement('button');
+    btn.className = 'option-btn';
+    btn.textContent = opt;
+    btn.onclick = () => selectAnswer(idx, btn);
+    optionsDiv.appendChild(btn);
+  });
+  answered = false;
+}
+
+function selectAnswer(idx, btn) {
+  if (answered) return;
+  answered = true;
+  const q = questions[current];
+  const nextBtn = document.getElementById('nextBtn');
+  const allBtns = document.querySelectorAll('.option-btn');
+  allBtns.forEach(b => b.style.pointerEvents = 'none');
+
+  btn.classList.add('selected');
+  if (idx === q.correct) score++;
+
+  nextBtn.classList.add('show');
+}
+
+function nextQuestion() { current++; render(); }
+
+function renderFio() {
+  const app = document.getElementById('app');
+  app.innerHTML = `
+    <div class="result-screen">
+      <h1>📝 Ввод данных участника</h1>
+      <div class="subtitle">Все задания выполнены. Для формирования протокола введите ФИО.</div>
+      <div class="error-msg" id="fioError"></div>
+      <input type="text" class="fio-input" id="fioInput" placeholder="Например: Иванова Анна Сергеевна" maxlength="80">
+      <br><button class="next-btn show" onclick="submitFio()">Показать результат →</button>
+    </div>`;
+  document.getElementById('fioInput').addEventListener('keydown', e => { if (e.key === 'Enter') submitFio(); });
+  document.getElementById('fioInput').focus();
+}
+
+function submitFio() {
+  const input = document.getElementById('fioInput');
+  const error = document.getElementById('fioError');
+  const fio = input.value.trim().replace(/\s+/g, ' ');
+  if (fio.length < 5 || fio.split(' ').length < 2) {
+    error.textContent = '⚠️ Введите минимум фамилию и имя (например: «Иванов Иван»).';
+    error.classList.add('show');
+    return;
+  }
+  studentFio = fio;
+  wmFio = fio;
+  buildWatermark();
+  showResult();
+}
+
+function showResult() {
+  // 🔒 ставим замок после прохождения
+  setLocked();
+
+  const app = document.getElementById('app');
+  const percent = Math.round((score / questions.length) * 100);
+  let grade, gradeClass, message;
+  if (percent >= 90)      { grade = 5; gradeClass = 'grade-5'; message = '🏆 Отлично! Уровень аналитика данных подтверждён.'; }
+  else if (percent >= 70) { grade = 4; gradeClass = 'grade-4'; message = '👍 Хорошо! Уверенное владение темой.'; }
+  else if (percent >= 50) { grade = 3; gradeClass = 'grade-3'; message = '📚 Удовлетворительно. Требуется доработка тем.'; }
+  else                    { grade = 2; gradeClass = 'grade-2'; message = '⚠️ Неудовлетворительно. Рекомендуется повторить материал.'; }
+
+  const dateStr = new Date().toLocaleString('ru-RU');
+  const safeFio = esc(studentFio);
+
+  app.innerHTML = `
+    <div class="result-screen">
+      <h1>🎯 Протокол результатов</h1>
+      <div class="subtitle">Участник: <b>${safeFio}</b> • ${dateStr} • сессия ${sessionId}</div>
+      <div class="grade ${gradeClass}">${grade}</div>
+      <div style="font-size:18px; margin-bottom:20px;">${message}</div>
+      <div class="stats">
+        <div style="margin-bottom:10px;"><b>Статистика прохождения:</b></div>
+        <div>ФИО: <b>${safeFio}</b></div>
+        <div>Правильных ответов: <b>${score}</b> из <b>${questions.length}</b> (${percent}%)</div>
+        <div style="margin-top:12px; padding-top:12px; border-top:1px solid #ddd;">
+          <b>🛡️ Целостность сессии:</b><br>${integrityLine()}
+        </div>
+        ${isSuspicious() ? '<div class="integrity-warn">⚠️ Сессия помечена как подозрительная: зафиксировано 3 и более нарушений защиты. Рекомендуется беседа с участником или пересдача.</div>' : ''}
+        <div style="margin-top:15px; padding-top:15px; border-top:1px solid #ddd; font-size:14px; color:#666;">
+          <b>Критерии оценивания:</b><br>
+          90–100% → «5» • 70–89% → «4» • 50–69% → «3» • менее 50% → «2»
+        </div>
+        <div class="lock-warn">
+          🔒 Тест с этого устройства больше не запустится. Повторное прохождение — только через учителя.
+        </div>
+      </div>
+      <button class="copy-btn" onclick="copyResult()">📋 Скопировать протокол</button>
+    </div>`;
+}
+
+function copyResult() {
+  const percent = Math.round((score / questions.length) * 100);
+  const grade = percent >= 90 ? 5 : percent >= 70 ? 4 : percent >= 50 ? 3 : 2;
+  const text =
+    `Симулятор «Секретный архив Статистики»\n` +
+    `ФИО: ${studentFio}\nДата: ${new Date().toLocaleString('ru-RU')}\n` +
+    `Сессия: ${sessionId}\n` +
+    `Правильных ответов: ${score} из ${questions.length} (${percent}%)\n` +
+    `Отметка: ${grade}\n` +
+    `Целостность: ${integrityLine()}${isSuspicious() ? ' → СЕССИЯ ПОДОЗРИТЕЛЬНАЯ' : ''}`;
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(text).then(() => toast('✅ Протокол скопирован (разрешено только для результата).'));
+  } else {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.style.userSelect = 'text';
+    document.body.appendChild(ta); ta.select();
+    document.execCommand('copy'); document.body.removeChild(ta);
+    toast('✅ Протокол скопирован.');
+  }
+}
+
+/* -------- Старт: если уже пройдено — показываем замок -------- */
+if (isLocked()) {
+  renderLockScreen();
+} else {
+  render();
+}
+</script>
+</body>
+</html>
